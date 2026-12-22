@@ -364,3 +364,13 @@ FodyWeavers.xsd
 
 # Environment files
 .env
+.env.local
+
+# Local dev SQLite databases
+*.db
+*.db-shm
+*.db-wal
+
+# Web build & Vite cache
+RX_Client_Web/dist/
+.vite/

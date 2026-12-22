@@ -99,9 +99,9 @@ namespace RX_Server.Services
                 // VOCAL|path
                 // INSTRUMENTAL|path
 
-                string vocalPath = null;
-                string instPath = null;
-                string lyricsPath = null;
+                string? vocalPath = null;
+                string? instPath = null;
+                string? lyricsPath = null;
 
                 var lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var line in lines)
@@ -122,13 +122,13 @@ namespace RX_Server.Services
 
                 if (!string.IsNullOrEmpty(vocalPath) && !string.IsNullOrEmpty(instPath))
                 {
-                    string webRoot = _env.WebRootPath;
+                    string webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
                     
                     string relativeVocal = Path.GetRelativePath(webRoot, vocalPath).Replace("\\", "/");
                     string relativeInst = Path.GetRelativePath(webRoot, instPath).Replace("\\", "/");
                     
                     // Đọc nội dung Lyrics nếu có
-                    string lyricsContent = null;
+                    string? lyricsContent = null;
                     if (!string.IsNullOrEmpty(lyricsPath) && File.Exists(lyricsPath))
                     {
                         lyricsContent = await File.ReadAllTextAsync(lyricsPath);

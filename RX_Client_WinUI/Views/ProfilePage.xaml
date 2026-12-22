@@ -1,0 +1,55 @@
+<Page
+    x:Class="RX_Client_WinUI.Views.ProfilePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:RX_Client_WinUI.Controls">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,24,28,36" Spacing="24">
+            <!-- Profile Header -->
+            <Border Style="{StaticResource CadenzaCardStyle}" Padding="26">
+                <Grid ColumnSpacing="22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="8" HorizontalAlignment="Center">
+                        <Border x:Name="AvatarBorder" Width="104" Height="104" CornerRadius="52" Background="#16161F" BorderBrush="{StaticResource CadenzaGoldBrush}" BorderThickness="2">
+                            <controls:CadenzaIcon Icon="User" Size="44" Foreground="#F59E0B" />
+                        </Border>
+                        <Button Style="{StaticResource CadenzaGhostButtonStyle}" Click="UploadAvatar_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:CadenzaIcon Icon="Camera" Size="13" Foreground="#E4E4E7" />
+                                <TextBlock Text="Đổi Avatar" FontSize="12" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock x:Name="UsernameText" Text="" FontSize="28" FontWeight="Bold" Foreground="White" />
+                            <controls:CadenzaIcon x:Name="VerifiedBadgeIcon" Icon="BadgeCheck" Size="22" Foreground="{StaticResource CadenzaGoldBrush}" Visibility="Collapsed" />
+                        </StackPanel>
+                        <TextBlock x:Name="EmailText" Text="" FontSize="13" Foreground="{StaticResource CadenzaMutedTextBrush}" />
+                        <TextBlock x:Name="PlanSummaryText" Text="" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource CadenzaGoldBrush}" />
+                        <TextBlock x:Name="BioText" Text="" FontSize="12" TextWrapping="Wrap" Foreground="#D4D4D8" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Plans Comparison -->
+            <StackPanel Spacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <controls:CadenzaIcon Icon="Crown" Size="20" Foreground="{StaticResource CadenzaGoldBrush}" />
+                    <TextBlock Text="Gói thành viên Cadenza" FontSize="20" FontWeight="Bold" Foreground="White" />
+                </StackPanel>
+                <Grid x:Name="PlansGrid" ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                </Grid>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

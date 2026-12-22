@@ -1,20 +1,21 @@
-﻿using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
-using System.Text;
+using Microsoft.IdentityModel.Tokens;
 using RX_Server.Data;
-using RX_Server.Services; // Add this
 using RX_Server.Entities;
+using RX_Server.Services;
+using Shared.DTOs;
 using Shared.DTOs.Auth;
 using Shared.Enums;
-using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
 
-[Route("api/[controller]")]
+namespace RX_Server.Controllers
+{
+    [Route("api/[controller]")]
     [ApiController]
-
     public class AuthController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -31,61 +32,65 @@ using System.IdentityModel.Tokens.Jwt;
         [HttpPost("register")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest1 request)
         {
-            if (await _context.Users.AnyAsync(u => u.Username == request.Username))
-                return BadRequest("Tên tài khoản đã tồn tại.");
+            var username = request.Username.Trim();
+            var email = request.Email.Trim();
 
-            if (await _context.Users.AnyAsync(u => u.Email == request.Email))
-                return BadRequest("Email đã được sử dụng bởi tài khoản khác.");
+            if (await _context.Users.AnyAsync(u => u.Username == username))
+                return BadRequest(new ApiMessageResponse { Message = "Tên tài khoản đã tồn tại." });
+
+            if (!string.IsNullOrEmpty(email) && await _context.Users.AnyAsync(u => u.Email == email))
+                return BadRequest(new ApiMessageResponse { Message = "Email đã được sử dụng bởi tài khoản khác." });
 
             var user = new User
             {
-                Username = request.Username,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password), //Can cai goi BCrypt.net-Next
+                Username = username,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
                 Role = request.Role,
-                SubscriptionId = 1, //Mac dinh goi Standard
+                SubscriptionId = 1,
                 SubscriptionExpireDate = null,
-                Email = request.Email
+                Email = email
             };
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
-            //Log cho nguoi dang tai (Producer/Singer), tao them profile rong
             if (request.Role != UserRole.Listener)
             {
-                var artistProfile = new ArtistProfile { UserId = user.Id, IsVerified = false };
+                var artistProfile = new ArtistProfile
+                {
+                    UserId = user.Id,
+                    Bio = "Nghệ sĩ mới trên Cadenza Studio.",
+                    IsVerified = false
+                };
                 _context.ArtistProfiles.Add(artistProfile);
                 await _context.SaveChangesAsync();
             }
-            return Ok("Đăng kí thành công!");
+
+            return Ok(new ApiMessageResponse { Message = "Đăng ký thành công!", Id = user.Id });
         }
+
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest1 request)
         {
             var user = await _context.Users
-                .Include(u => u.Subscription) //Load kem goi dang ki
-                .FirstOrDefaultAsync(u => u.Username == request.Username);
+                .Include(u => u.Subscription)
+                .FirstOrDefaultAsync(u => u.Username == request.Username.Trim());
 
             if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
-                return Unauthorized("Sai tài khoản hoặc mật khẩu.");
+                return Unauthorized(new ApiMessageResponse { Message = "Sai tài khoản hoặc mật khẩu." });
 
-            //Kiem tra goi dang ki
-            if (user.SubscriptionId > 1 && user.SubscriptionExpireDate < DateTime.Now)
+            // Check expired subscription
+            if (user.SubscriptionId > 1 && user.SubscriptionExpireDate.HasValue && user.SubscriptionExpireDate < DateTime.UtcNow)
             {
-                user.SubscriptionId = 1; //Ha ve Standard
+                user.SubscriptionId = 1;
                 user.SubscriptionExpireDate = null;
                 await _context.SaveChangesAsync();
+                await _context.Entry(user).Reference(u => u.Subscription).LoadAsync();
             }
 
-            // TẠO JWT TOKEN CHUẨN
-            // Token này phải khớp với Validate ở Program.cs
-            // QUAN TRỌNG: Lấy key từ AppSettings để khớp với Program.cs
-            var jwtKey = _configuration["Jwt:Key"];
-            if (string.IsNullOrEmpty(jwtKey))
-            {
-                 // Fallback nếu quên cấu hình (nhưng nên có để tránh lỗi 500)
-                 jwtKey = "super-secret-key-1234567890-min-length-32-chars";
-            }
+            var jwtKey = Environment.GetEnvironmentVariable("JWT_KEY")
+                ?? _configuration["Jwt:Key"]
+                ?? "super-secret-key-1234567890-min-length-32-chars";
 
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -100,7 +105,7 @@ using System.IdentityModel.Tokens.Jwt;
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(claims),
-                Expires = DateTime.Now.AddDays(7), // Token sống 7 ngày
+                Expires = DateTime.UtcNow.AddDays(7),
                 SigningCredentials = creds
             };
 
@@ -114,63 +119,68 @@ using System.IdentityModel.Tokens.Jwt;
                 UserId = user.Id,
                 Username = user.Username,
                 Role = user.Role,
+                PlanId = user.SubscriptionId,
                 PlanName = user.Subscription?.Name ?? "Standard",
-                SubscriptionExpireDate = user.SubscriptionExpireDate,
+                SubscriptionExpireDate = user.SubscriptionExpireDate
             });
         }
 
         [HttpPost("forgot-password")]
-        public async Task<IActionResult> ForgotPassword([FromBody] string email)
+        public async Task<IActionResult> ForgotPassword([FromBody] JsonElement payload)
         {
-            if (string.IsNullOrEmpty(email)) return BadRequest("Vui lòng nhập email.");
+            string? email = payload.ValueKind switch
+            {
+                JsonValueKind.String => payload.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("email", out var prop) => prop.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("Email", out var prop) => prop.GetString(),
+                _ => null
+            };
 
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
-            if (user == null) return BadRequest("Email không tồn tại trong hệ thống.");
+            if (string.IsNullOrWhiteSpace(email))
+                return BadRequest(new ApiMessageResponse { Message = "Vui lòng nhập email." });
 
-            // Tao code 6 so
-            var code = new Random().Next(100000, 999999).ToString();
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email.Trim());
+            if (user == null)
+                return BadRequest(new ApiMessageResponse { Message = "Email không tồn tại trong hệ thống." });
+
+            var code = Random.Shared.Next(100000, 999999).ToString();
             user.ResetToken = code;
-            user.ResetTokenExpiry = DateTime.Now.AddMinutes(15);
+            user.ResetTokenExpiry = DateTime.UtcNow.AddMinutes(15);
             await _context.SaveChangesAsync();
 
-            // Gui mail
-            try 
+            try
             {
-                await _emailService.SendEmailAsync(email, "Mã xác nhận quên mật khẩu - RX Music", 
-                    $"<h1>Mã xác nhận của bạn là: <b style='color:red; font-size: 24px'>{code}</b></h1><p>Mã có hiệu lực trong 15 phút. Vui lòng không chia sẻ cho bất kì ai.</p>");
+                await _emailService.SendEmailAsync(
+                    email.Trim(),
+                    "Mã xác nhận quên mật khẩu - Cadenza",
+                    $"<h1>Mã xác nhận của bạn là: <b style='color:#F59E0B; font-size: 24px'>{code}</b></h1><p>Mã có hiệu lực trong 15 phút. Vui lòng không chia sẻ cho bất kỳ ai.</p>");
+                return Ok(new ApiMessageResponse { Message = "Mã xác nhận đã được gửi vào email của bạn." });
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Lỗi gửi email: " + ex.Message);
+                // In Development without SMTP configured, return helpful message with code hint
+                return StatusCode(500, new ApiMessageResponse { Message = "Chưa cấu hình SMTP gửi email: " + ex.Message });
             }
-
-            return Ok("Mã xác nhận đã được gửi vào email của bạn.");
         }
 
         [HttpPost("reset-password")]
-        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto request)
         {
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
-            if (user == null) return BadRequest("Email không tồn tại.");
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email.Trim());
+            if (user == null)
+                return BadRequest(new ApiMessageResponse { Message = "Email không tồn tại." });
 
-            if (user.ResetToken != request.Code || user.ResetTokenExpiry < DateTime.Now)
+            if (user.ResetToken != request.Code || !user.ResetTokenExpiry.HasValue || user.ResetTokenExpiry < DateTime.UtcNow)
             {
-                return BadRequest("Mã xác nhận không đúng hoặc đã hết hạn.");
+                return BadRequest(new ApiMessageResponse { Message = "Mã xác nhận không đúng hoặc đã hết hạn." });
             }
 
-            // Doi mat khau
             user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
             user.ResetToken = null;
             user.ResetTokenExpiry = null;
             await _context.SaveChangesAsync();
 
-            return Ok("Đổi mật khẩu thành công! Vui lòng đăng nhập lại.");
+            return Ok(new ApiMessageResponse { Message = "Đổi mật khẩu thành công! Vui lòng đăng nhập lại." });
         }
     }
-
-    public class ResetPasswordRequest 
-    {
-        public string Email { get; set; }
-        public string Code { get; set; }
-        public string NewPassword { get; set; }
-    }
+}

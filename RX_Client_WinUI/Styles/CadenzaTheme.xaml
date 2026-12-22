@@ -1,0 +1,67 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Flat Gold & Obsidian Palette (gradients reserved strictly for dynamic cover-art Ambient Glow) -->
+    <Color x:Key="CadenzaObsidianColor">#FF09090B</Color>
+    <Color x:Key="CadenzaSurfaceColor">#FF121218</Color>
+    <Color x:Key="CadenzaCardColor">#CC16161F</Color>
+    <Color x:Key="CadenzaGlassColor">#CC121218</Color>
+    <Color x:Key="CadenzaBorderColor">#22FFFFFF</Color>
+    <Color x:Key="CadenzaGoldColor">#FFF59E0B</Color>
+    <Color x:Key="CadenzaGoldHoverColor">#FFFBBF24</Color>
+    <Color x:Key="CadenzaGoldSoftColor">#26F59E0B</Color>
+    <Color x:Key="CadenzaEmeraldColor">#FF10B981</Color>
+    <Color x:Key="CadenzaCyanColor">#FF38BDF8</Color>
+    <Color x:Key="CadenzaRoseColor">#FFFB7185</Color>
+
+    <SolidColorBrush x:Key="CadenzaObsidianBrush" Color="{StaticResource CadenzaObsidianColor}" />
+    <SolidColorBrush x:Key="CadenzaSurfaceBrush" Color="{StaticResource CadenzaSurfaceColor}" />
+    <SolidColorBrush x:Key="CadenzaCardBrush" Color="{StaticResource CadenzaCardColor}" />
+    <SolidColorBrush x:Key="CadenzaGlassBrush" Color="{StaticResource CadenzaGlassColor}" />
+    <SolidColorBrush x:Key="CadenzaBorderBrush" Color="{StaticResource CadenzaBorderColor}" />
+    <SolidColorBrush x:Key="CadenzaGoldBrush" Color="{StaticResource CadenzaGoldColor}" />
+    <SolidColorBrush x:Key="CadenzaGoldSoftBrush" Color="{StaticResource CadenzaGoldSoftColor}" />
+    <SolidColorBrush x:Key="CadenzaEmeraldBrush" Color="{StaticResource CadenzaEmeraldColor}" />
+    <SolidColorBrush x:Key="CadenzaCyanBrush" Color="{StaticResource CadenzaCyanColor}" />
+    <SolidColorBrush x:Key="CadenzaRoseBrush" Color="{StaticResource CadenzaRoseColor}" />
+    <SolidColorBrush x:Key="CadenzaMutedTextBrush" Color="#FFA1A1AA" />
+    <SolidColorBrush x:Key="CadenzaDimTextBrush" Color="#FF71717A" />
+
+    <Style x:Key="CadenzaCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CadenzaCardBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource CadenzaBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <Style x:Key="CadenzaPrimaryButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource CadenzaGoldBrush}" />
+        <Setter Property="Foreground" Value="#FF09090B" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="18,10" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <Style x:Key="CadenzaGhostButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="#14FFFFFF" />
+        <Setter Property="Foreground" Value="#FFF4F4F5" />
+        <Setter Property="BorderBrush" Value="{StaticResource CadenzaBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="14,8" />
+    </Style>
+
+    <Style x:Key="CadenzaNavButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="#FFA1A1AA" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Padding" Value="12,10" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+</ResourceDictionary>

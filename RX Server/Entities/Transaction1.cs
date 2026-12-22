@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR;
 using Shared.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -19,7 +19,7 @@ namespace RX_Server.Entities
 
         [Column(TypeName = "decimal(18,2)")]
         public decimal Amount { get; set; } //So tien giao dich (VND)
-        public DateTime TransactionDate { get; set; } = DateTime.Now; //Ngay giao dich
+        public DateTime TransactionDate { get; set; } = DateTime.UtcNow; //Ngay giao dich
         public string PaymentMethod { get; set; } = Shared.Enums.PaymentMethod.Unknown.ToString(); //Phuong thuc thanh toan
         public string Status { get; set; } = TransactionStatus1.Pending.ToString(); //Trang thai giao dich (Success, Failed)
         public string Description { get; set; } = string.Empty; //Mo ta giao dich

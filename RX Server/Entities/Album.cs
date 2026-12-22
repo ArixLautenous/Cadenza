@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RX_Server.Entities
@@ -11,7 +11,7 @@ namespace RX_Server.Entities
         [Required]
         [MaxLength(200)]
         public string Title { get; set; } = string.Empty; //Ten album
-        public DateTime ReleaseDate { get; set; } = DateTime.Now; //Ngay phat hanh
+        public DateTime ReleaseDate { get; set; } = DateTime.UtcNow; //Ngay phat hanh
         public string CoverImageUrl { get; set; } = string.Empty; //URL anh bia album
 
         //Khoa ngoai den User (Producer/Singer)
