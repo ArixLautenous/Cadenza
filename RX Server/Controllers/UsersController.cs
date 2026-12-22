@@ -1,18 +1,19 @@
-﻿using Azure.Messaging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RX_Server.Data;
 using RX_Server.Entities;
+using RX_Server.Services;
 using Shared.DTOs;
+using Shared.Enums;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace RX_Server.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    [Authorize] //Bat buoc dang nhap
-    [Authorize] //Bat buoc dang nhap
+    [Authorize]
     public class UsersController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -24,62 +25,67 @@ namespace RX_Server.Controllers
             _env = env;
         }
 
-        //Lay thong tin profile cua nguoi dung dang dang nhap
+        private int GetUserId() => int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+
         [HttpGet("profile")]
         public async Task<ActionResult<UserProfileDto>> GetProfile()
         {
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            var userId = GetUserId();
 
             var user = await _context.Users
                 .Include(u => u.Subscription)
-                .Include(u => u.ArtistProfile) //Load them thong tin ArtistProfile
+                .Include(u => u.ArtistProfile)
                 .FirstOrDefaultAsync(u => u.Id == userId);
 
-            if (user == null)
-                return NotFound();
+            if (user == null) return NotFound();
+
+            var dbSongs = await _context.Songs
+                .Include(s => s.Album)
+                .Include(s => s.Genre)
+                .Where(s => s.UploadedById == userId)
+                .OrderByDescending(s => s.UploadedDate)
+                .ToListAsync();
+
+            var songs = dbSongs.Select(s => s.ToSongDto(Request)).ToList();
+
+            var dbAlbums = await _context.Albums
+                .Include(a => a.Songs)
+                .Where(a => a.ArtistId == userId)
+                .OrderByDescending(a => a.ReleaseDate)
+                .ToListAsync();
+
+            var albums = dbAlbums.Select(a => new AlbumDto
+            {
+                Id = a.Id,
+                Title = a.Title,
+                ArtistId = a.ArtistId,
+                ArtistName = user.Username,
+                ReleaseDate = a.ReleaseDate,
+                CoverImageUrl = MediaUrlHelper.ResolveAssetUrl(Request, a.CoverImageUrl, "Images/covers"),
+                SongCount = a.Songs?.Count ?? 0
+            }).ToList();
 
             var dto = new UserProfileDto
             {
                 Id = user.Id,
                 Username = user.Username,
+                Email = user.Email,
                 ProfileImageUrl = !string.IsNullOrEmpty(user.ProfileImageUrl)
-                    ? $"{Request.Scheme}://{Request.Host}/images/avatars/{user.ProfileImageUrl}"
+                    ? MediaUrlHelper.ResolveAssetUrl(Request, user.ProfileImageUrl, "Images/avatars")
                     : null,
                 Role = user.Role,
+                PlanId = user.SubscriptionId,
                 PlanName = user.Subscription?.Name ?? "Standard",
+                MaxBitrate = user.Subscription?.MaxBitrate ?? 128,
                 SubscriptionExpireDate = user.SubscriptionExpireDate,
-
-                //Nap thong tin ArtistProfile neu co
-                IsArtist = user.ArtistProfile != null,
-                Bio = user.ArtistProfile?.Bio ?? "",
+                IsArtist = user.ArtistProfile != null || user.Role != UserRole.Listener,
+                Bio = user.ArtistProfile?.Bio ?? string.Empty,
                 FollowersCount = user.ArtistProfile?.FollowersCount ?? 0,
-                IsVerified = user.ArtistProfile?.IsVerified ?? false
+                IsVerified = user.ArtistProfile?.IsVerified ?? false,
+                TotalListens = songs.Sum(s => s.ListenCount),
+                UploadedSongs = songs,
+                Albums = albums
             };
-
-            //lay danh sach bai hat upload
-            //lay danh sach bai hat upload
-            var dbSongs = await _context.Songs
-                .Include(s => s.Album)
-                .Include(s => s.Genre)
-                .Where(s => s.UploadedById == userId)
-                .ToListAsync();
-
-            var songs = dbSongs.Select(s => new SongDto
-            {
-                Id = s.Id,
-                Title = s.Title,
-                ArtistName = s.ArtistName,
-                AlbumName = s.Album?.Title ?? "",
-                GenreName = s.Genre?.Name ?? "",
-                Duration = s.Duration,
-                IsExclusive = s.IsExclusive,
-                ThumbnailUrl = !string.IsNullOrEmpty(s.CoverImageUrl)
-                        ? $"{Request.Scheme}://{Request.Host}/images/covers/{s.CoverImageUrl}"
-                        : $"{Request.Scheme}://{Request.Host}/images/covers/{s.Id}.jpg"
-            })
-                .ToList();
-
-            dto.UploadedSongs = songs;
 
             return Ok(dto);
         }
@@ -87,18 +93,19 @@ namespace RX_Server.Controllers
         [HttpPost("avatar")]
         public async Task<IActionResult> UploadAvatar(IFormFile image)
         {
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            var userId = GetUserId();
             var user = await _context.Users.FindAsync(userId);
             if (user == null) return NotFound();
 
-            if (image == null || image.Length == 0) return BadRequest("Vui lòng chọn ảnh.");
+            if (image == null || image.Length == 0)
+                return BadRequest(new ApiMessageResponse { Message = "Vui lòng chọn ảnh." });
 
-            // Tao folder neu chua co
-            string folder = Path.Combine(_env.WebRootPath, "images", "avatars");
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            string folder = Path.Combine(webRoot, "Images", "avatars");
             Directory.CreateDirectory(folder);
 
             string ext = Path.GetExtension(image.FileName);
-            string fileName = $"{userId}_{DateTime.Now.Ticks}{ext}"; // TimeStamp de tranh cache
+            string fileName = $"{userId}_{DateTime.UtcNow.Ticks}{ext}";
             string fullPath = Path.Combine(folder, fileName);
 
             using (var stream = new FileStream(fullPath, FileMode.Create))
@@ -106,118 +113,170 @@ namespace RX_Server.Controllers
                 await image.CopyToAsync(stream);
             }
 
-            // Cap nhat DB
             user.ProfileImageUrl = fileName;
             await _context.SaveChangesAsync();
 
-            return Ok(new { Message = "Cập nhật avatar thành công!", Url = $"{Request.Scheme}://{Request.Host}/images/avatars/{fileName}" });
+            var url = MediaUrlHelper.ResolveAssetUrl(Request, fileName, "Images/avatars");
+            return Ok(new ApiMessageResponse { Message = "Cập nhật avatar thành công!", Url = url });
         }
 
-        //Lay danh sach Playlist cua nguoi dung
+        [HttpPut("bio")]
+        public async Task<IActionResult> UpdateBio([FromBody] UpdateBioRequest request)
+        {
+            var userId = GetUserId();
+            var user = await _context.Users.Include(u => u.ArtistProfile).FirstOrDefaultAsync(u => u.Id == userId);
+            if (user == null) return NotFound();
+
+            if (user.ArtistProfile == null)
+            {
+                if (user.Role == UserRole.Listener)
+                    return StatusCode(403, new ApiMessageResponse { Message = "Chỉ nghệ sĩ mới có thể cập nhật tiểu sử." });
+
+                user.ArtistProfile = new ArtistProfile { UserId = user.Id, Bio = request.Bio.Trim() };
+                _context.ArtistProfiles.Add(user.ArtistProfile);
+            }
+            else
+            {
+                user.ArtistProfile.Bio = request.Bio.Trim();
+            }
+
+            await _context.SaveChangesAsync();
+            return Ok(new ApiMessageResponse { Message = "Đã cập nhật tiểu sử nghệ sĩ!" });
+        }
+
+        // Backward-compatible playlist endpoints
         [HttpGet("playlists")]
         public async Task<IActionResult> GetMyPlaylists()
         {
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
-
+            var userId = GetUserId();
             var playlists = await _context.Playlists
+                .Include(p => p.PlaylistSongs!)
+                    .ThenInclude(ps => ps.Song)
+                .AsNoTracking()
                 .Where(p => p.UserId == userId)
-                .Select(p => new
-                {
-                    p.Id,
-                    p.Name,
-                    p.IsPublic,
-                    SongCount = p.PlaylistSongs.Count
-                })
+                .OrderByDescending(p => p.CreatedDate)
                 .ToListAsync();
-            return Ok(playlists);
+
+            var result = playlists.Select(p =>
+            {
+                var firstSong = p.PlaylistSongs?.OrderBy(ps => ps.OrderIndex).FirstOrDefault()?.Song;
+                return new PlaylistDto
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    IsPublic = p.IsPublic,
+                    CreatedDate = p.CreatedDate,
+                    SongCount = p.PlaylistSongs?.Count ?? 0,
+                    CoverUrl = firstSong != null && !string.IsNullOrEmpty(firstSong.CoverImageUrl)
+                        ? MediaUrlHelper.ResolveAssetUrl(Request, firstSong.CoverImageUrl, "Images/covers")
+                        : null
+                };
+            }).ToList();
+
+            return Ok(result);
         }
 
-        //Tao Playlist
         [HttpPost("playlists")]
-        public async Task<IActionResult> CreatePlaylist([FromBody] string playlistName)
+        public async Task<IActionResult> CreatePlaylist([FromBody] JsonElement payload)
         {
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            string? name = payload.ValueKind switch
+            {
+                JsonValueKind.String => payload.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("name", out var prop) => prop.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("Name", out var prop) => prop.GetString(),
+                _ => null
+            };
+
+            if (string.IsNullOrWhiteSpace(name))
+                return BadRequest(new ApiMessageResponse { Message = "Tên playlist không được để trống." });
 
             var playlist = new Playlist
             {
-                Name = playlistName,
-                UserId = userId,
+                Name = name.Trim(),
+                UserId = GetUserId(),
                 IsPublic = true,
-                CreatedDate = DateTime.Now
+                CreatedDate = DateTime.UtcNow
             };
 
             _context.Playlists.Add(playlist);
             await _context.SaveChangesAsync();
 
-            return Ok(new { Message = "Tạo playlist thành công", Id = playlist.Id });
+            return Ok(new ApiMessageResponse { Message = "Tạo playlist thành công!", Id = playlist.Id });
         }
 
         [HttpPut("change-password")]
-        public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+        public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto request)
         {
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            var userId = GetUserId();
             var user = await _context.Users.FindAsync(userId);
             if (user == null) return NotFound();
 
-            // Verify old password
             if (!BCrypt.Net.BCrypt.Verify(request.OldPassword, user.PasswordHash))
-            {
-                return BadRequest("Mật khẩu cũ không chính xác.");
-            }
+                return BadRequest(new ApiMessageResponse { Message = "Mật khẩu cũ không chính xác." });
 
-            // Hash new password
+            if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
+                return BadRequest(new ApiMessageResponse { Message = "Mật khẩu mới phải có ít nhất 6 ký tự." });
+
             user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
             await _context.SaveChangesAsync();
 
-            return Ok(new { Message = "Đổi mật khẩu thành công!" });
+            return Ok(new ApiMessageResponse { Message = "Đổi mật khẩu thành công!" });
         }
 
         [HttpPut("change-username")]
-        public async Task<IActionResult> ChangeUsername([FromBody] string newUsername)
+        public async Task<IActionResult> ChangeUsername([FromBody] JsonElement payload)
         {
-            if (string.IsNullOrWhiteSpace(newUsername)) return BadRequest("Tên đăng nhập không được để trống.");
+            string? newUsername = payload.ValueKind switch
+            {
+                JsonValueKind.String => payload.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("newUsername", out var prop) => prop.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("NewUsername", out var prop) => prop.GetString(),
+                _ => null
+            };
 
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            if (string.IsNullOrWhiteSpace(newUsername))
+                return BadRequest(new ApiMessageResponse { Message = "Tên đăng nhập không được để trống." });
+
+            newUsername = newUsername.Trim();
+            var userId = GetUserId();
             var user = await _context.Users.FindAsync(userId);
             if (user == null) return NotFound();
 
-            // Check duplicate
             if (await _context.Users.AnyAsync(u => u.Username == newUsername && u.Id != userId))
-            {
-                return BadRequest("Tên đăng nhập đã tồn tại.");
-            }
+                return BadRequest(new ApiMessageResponse { Message = "Tên đăng nhập đã tồn tại." });
 
             user.Username = newUsername;
             await _context.SaveChangesAsync();
 
-            return Ok(new { Message = "Đổi tên đăng nhập thành công!" });
+            return Ok(new ApiMessageResponse { Message = "Đổi tên đăng nhập thành công!" });
         }
 
         [HttpPut("update-email")]
-        public async Task<IActionResult> UpdateEmail([FromBody] string email)
+        public async Task<IActionResult> UpdateEmail([FromBody] JsonElement payload)
         {
-            if (string.IsNullOrWhiteSpace(email)) return BadRequest("Email không được để trống.");
+            string? email = payload.ValueKind switch
+            {
+                JsonValueKind.String => payload.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("email", out var prop) => prop.GetString(),
+                JsonValueKind.Object when payload.TryGetProperty("Email", out var prop) => prop.GetString(),
+                _ => null
+            };
 
-            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            if (string.IsNullOrWhiteSpace(email))
+                return BadRequest(new ApiMessageResponse { Message = "Email không được để trống." });
+
+            email = email.Trim();
+            var userId = GetUserId();
             var user = await _context.Users.FindAsync(userId);
             if (user == null) return NotFound();
 
-            // Check duplicate
             if (await _context.Users.AnyAsync(u => u.Email == email && u.Id != userId))
-            {
-                return BadRequest("Email đã được sử dụng bởi tài khoản khác.");
-            }
+                return BadRequest(new ApiMessageResponse { Message = "Email đã được sử dụng bởi tài khoản khác." });
 
             user.Email = email;
             await _context.SaveChangesAsync();
 
-            return Ok(new { Message = "Cập nhật Email thành công!" });
-        }
-
-        public class ChangePasswordRequest
-        {
-            public string OldPassword { get; set; }
-            public string NewPassword { get; set; }
+            return Ok(new ApiMessageResponse { Message = "Cập nhật Email thành công!" });
         }
     }
 }

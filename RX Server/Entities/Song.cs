@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RX_Server.Entities
@@ -28,10 +28,11 @@ namespace RX_Server.Entities
         public int GenreId { get; set; } //Khoa ngoai den The loai
         public Genre? Genre { get; set; }
 
-        public DateTime UploadedDate { get; set; } = DateTime.Now; //Ngay tai len
+        public DateTime UploadedDate { get; set; } = DateTime.UtcNow; //Ngay tai len
 
         //Nguoi tai len (Producer/Singer)
         public int UploadedById { get; set; }
+        [ForeignKey("UploadedById")]
         public User? Uploader { get; set; }
 
         //Lien ket den Album (Neu co)

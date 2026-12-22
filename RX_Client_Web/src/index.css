@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #09090b;
+  --bg-card: rgba(18, 18, 24, 0.78);
+  --bg-glass: rgba(20, 20, 28, 0.72);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --accent-gold: #f59e0b;
+  --accent-emerald: #10b981;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--bg-obsidian);
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+/* Luxury glass panel */
+.glass {
+  background: var(--bg-glass);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border-subtle);
+}
+
+.glass-card {
+  background: var(--bg-card);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
+}
+
+.glass-card:hover {
+  background: rgba(28, 28, 38, 0.9);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+/* Sleek custom range sliders */
+input[type="range"].cadenza-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].cadenza-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+input[type="range"].cadenza-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: #f59e0b;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+  transition: transform 120ms ease;
+}
+
+input[type="range"].cadenza-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.22);
+}
+
+input[type="range"].cadenza-slider.cyan::-webkit-slider-thumb {
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+}
+
+input[type="range"].cadenza-slider.rose::-webkit-slider-thumb {
+  background: #fb7185;
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.65);
+}
+
+input[type="range"].eq-vertical {
+  -webkit-appearance: slider-vertical;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 28px;
+  height: 170px;
+  accent-color: #f59e0b;
+  cursor: pointer;
+}
+
+/* Thin obsidian scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.4);
+}

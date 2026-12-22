@@ -1,7 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
 namespace Shared.DTOs
 {
     public class SongDto
@@ -10,19 +6,23 @@ namespace Shared.DTOs
         public string Title { get; set; } = string.Empty;
         public string ArtistName { get; set; } = string.Empty;
         public string AlbumName { get; set; } = string.Empty;
+        public int? AlbumId { get; set; }
+        public int GenreId { get; set; }
         public string GenreName { get; set; } = string.Empty;
 
-        public double Duration { get; set; } // Duration tinh theo giay
-        public string ThumbnailUrl { get; set; } = string.Empty; // URL hinh anh thumbnail
+        public double Duration { get; set; } // Duration in seconds
+        public string ThumbnailUrl { get; set; } = string.Empty;
 
-        public bool IsExclusive { get; set; } // Cho biet bai hat co phai la bai doc quyen khong
+        public bool IsExclusive { get; set; }
+        public bool IsLocked { get; set; } = false;
+        public int ListenCount { get; set; }
+        public int UploadedById { get; set; }
+        public DateTime UploadedDate { get; set; }
 
-        //Logic giup Client nhan biet bai hat co duoc nghe khong
-        public bool IsLocked { get; set; } = false; // Neu true thi bai hat bi khoa (Khong duoc phep nghe)
-
-        // Karaoke Feature
+        // Karaoke / AI Stem separation
         public string? InstrumentalUrl { get; set; }
         public string? VocalUrl { get; set; }
         public string? Lyrics { get; set; }
+        public bool HasStems => !string.IsNullOrEmpty(InstrumentalUrl) && !string.IsNullOrEmpty(VocalUrl);
     }
 }

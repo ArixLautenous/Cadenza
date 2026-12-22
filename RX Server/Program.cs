@@ -1,80 +1,106 @@
+using DotNetEnv;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using RX_Server.Data;
 using RX_Server.Services;
 using System.Text;
 
-using DotNetEnv;
-
-// Load .env file
-Env.Load();
-
 var builder = WebApplication.CreateBuilder(args);
 
-//Ket noi SQL
-//Lay chuoi ket noi tu file .env (uu tien) hoac appsettings.json
-var connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING") 
-    ?? builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("Connection string not found.");
-builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+// Load .env from ContentRootPath reliably
+var envPath = Path.Combine(builder.Environment.ContentRootPath, ".env");
+if (File.Exists(envPath))
+{
+    Env.Load(envPath);
+}
 
-// Add services to the container.
+// Resolve DB Provider: Supabase/PostgreSQL when configured & reachable, otherwise SQLite dev fallback
+var dbConfig = DatabaseConfig.Resolve(
+    builder.Configuration,
+    builder.Environment.ContentRootPath,
+    builder.Environment.IsDevelopment());
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+{
+    if (dbConfig.Provider == DatabaseProviderKind.Postgres)
+    {
+        options.UseNpgsql(dbConfig.ConnectionString);
+    }
+    else
+    {
+        options.UseSqlite(dbConfig.ConnectionString);
+    }
+});
+
 builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddSwaggerGen();
 
-//THÊM CORS - QUAN TRỌNG CHO CLIENT
+// CORS (must allow Web Audio API / cross-origin media & expose range headers)
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "*" };
+bool allowAllCors = allowedOrigins.Contains("*")
+    || allowedOrigins.Any(o => o.Contains("your-production-domain.com", StringComparison.OrdinalIgnoreCase));
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowSpecificOrigins", policy =>
     {
-        if (allowedOrigins.Contains("*"))
+        if (allowAllCors)
         {
-            policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+            policy.AllowAnyOrigin()
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .WithExposedHeaders("Content-Range", "Accept-Ranges", "Content-Length");
         }
         else
         {
-            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader().AllowCredentials();
+            policy.SetIsOriginAllowed(origin =>
+                  {
+                      if (allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase))
+                          return true;
+                      if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+                          return uri.Host is "localhost" or "127.0.0.1";
+                      return false;
+                  })
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .AllowCredentials()
+                  .WithExposedHeaders("Content-Range", "Accept-Ranges", "Content-Length");
         }
     });
 });
 
-//Dang ki Services
-//AddScoped: Tao moi khi co request (thuong dung cho Service co logic DB)
+// Application Services
 builder.Services.AddScoped<IPaymentService, PaymentService>();
-
-//AddSingleton: Tao 1 lan va dung mai (neu khong dinh den DB state) hoac AddScoped neu muon an toan. O day se dung Scoped.
 builder.Services.AddScoped<IStreamingService, StreamingService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAudioProcessingService, AudioProcessingService>();
 
-//Cau hinh JWT Authentication
-//JWT Key can duoc luu trong appsettings.json
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "super-secret-key-1234567890-min-length-32-chars"; 
+// JWT Authentication
+var jwtKey = Environment.GetEnvironmentVariable("JWT_KEY")
+    ?? builder.Configuration["Jwt:Key"]
+    ?? "super-secret-key-1234567890-min-length-32-chars";
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = false, // Trong moi truong Dev co the bo qua
+            ValidateIssuer = false,
             ValidateAudience = false,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
         };
-        
-        // Cho phep lay Token tu Query String (cho chuc nang Stream nhac)
+
         options.Events = new JwtBearerEvents
         {
             OnMessageReceived = context =>
             {
                 var accessToken = context.Request.Query["access_token"];
-
-                // Nếu request đến đường dẫn "/api/songs/.../stream"
                 var path = context.HttpContext.Request.Path;
                 if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/api/songs"))
                 {
@@ -87,63 +113,110 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 var app = builder.Build();
 
-//Data seeding
-//Tu dong chay MMigration khi khoi dong ung dung
+// Initialize DB & Seed Data
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
+    var logger = services.GetRequiredService<ILogger<Program>>();
     try
     {
+        logger.LogInformation("Database provider selected: {Provider} ({Reason})", dbConfig.Provider, dbConfig.Reason);
         var context = services.GetRequiredService<AppDbContext>();
-        context.Database.Migrate(); // Tự động chạy file migration để tạo bảng
-        DbInitializer.Seed(context); //Goi phuong thuc Seed de them du lieu mau
+
+        if (context.Database.IsSqlite())
+        {
+            context.Database.EnsureCreated();
+        }
+        else
+        {
+            context.Database.Migrate();
+        }
+
+        var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+        DbInitializer.Seed(context, webRoot);
+        logger.LogInformation("Database initialized and seeded successfully.");
     }
     catch (Exception ex)
     {
-        var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "Đã xảy ra lõi khi tạo Database.");
+        logger.LogError(ex, "Error initializing database.");
     }
 }
 
-//HTTP Request Pipeline
-if(app.Environment.IsDevelopment())
+// Swagger & OpenAPI
+if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+    app.MapOpenApi();
+}
+else
+{
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
+// CORS MUST run BEFORE StaticFiles so Web Audio API can decode stem WAV files & covers
+app.UseCors("AllowSpecificOrigins");
 
 var provider = new FileExtensionContentTypeProvider();
-provider.Mappings[".wav"] = "audio/wav"; //Dang MIME cho WAV
-provider.Mappings[".flac"] = "audio/flac"; //Dang MIME cho FLAC
-provider.Mappings[".m4a"] = "audio/mp4"; //Dang MIME cho AAC
-provider.Mappings[".mp3"] = "audio/mpeg"; //Dang MIME cho MP3
+provider.Mappings[".wav"] = "audio/wav";
+provider.Mappings[".flac"] = "audio/flac";
+provider.Mappings[".m4a"] = "audio/mp4";
+provider.Mappings[".mp3"] = "audio/mpeg";
 provider.Mappings[".aac"] = "audio/aac";
 provider.Mappings[".wma"] = "audio/x-ms-wma";
 provider.Mappings[".ogg"] = "audio/ogg";
 provider.Mappings[".opus"] = "audio/opus";
 provider.Mappings[".webp"] = "image/webp";
+provider.Mappings[".lrc"] = "text/plain; charset=utf-8";
 
 app.UseStaticFiles(new StaticFileOptions
 {
-    ContentTypeProvider = provider
-    //Bao mat cho folder audio khong cho truy cap truc tiep qua link
-    //Can them OnPrepareResponse de kiem tra quyen (nang cao)
-    //O day se de public de Client de stream
+    ContentTypeProvider = provider,
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+        ctx.Context.Response.Headers["Access-Control-Expose-Headers"] = "Content-Range, Accept-Ranges, Content-Length";
+    }
 });
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+// Serve built RX_Client_Web/dist directly from http://localhost:5158/ when available
+var webDistPath = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "RX_Client_Web", "dist"));
+if (Directory.Exists(webDistPath))
 {
-    app.MapOpenApi();
+    var webFileProvider = new PhysicalFileProvider(webDistPath);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = webFileProvider });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = webFileProvider });
 }
 
-// SỬ DỤNG CORS - ĐẶT TRƯỚC UseAuthentication
-app.UseCors("AllowSpecificOrigins");
-
-// Thu tu quan trong: Authen -> Author -> MapControllers
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+if (Directory.Exists(webDistPath))
+{
+    var spaIndexPath = Path.Combine(webDistPath, "index.html");
+    app.MapFallback(async context =>
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+        if (path.StartsWith("/api", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/Audio", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/Images", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        if (File.Exists(spaIndexPath))
+        {
+            context.Response.ContentType = "text/html; charset=utf-8";
+            await context.Response.SendFileAsync(spaIndexPath);
+        }
+        else
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+    });
+}
+
 app.Run();

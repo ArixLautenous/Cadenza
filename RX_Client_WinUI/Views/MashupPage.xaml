@@ -1,0 +1,116 @@
+<Page
+    x:Class="RX_Client_WinUI.Views.MashupPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:RX_Client_WinUI.Controls">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,24,28,36" Spacing="24">
+            <StackPanel Spacing="6">
+                <Border HorizontalAlignment="Left" CornerRadius="10" Background="#2638BDF8" BorderBrush="#5538BDF8" BorderThickness="1" Padding="10,4">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <controls:CadenzaIcon Icon="Sliders" Size="12" Foreground="#7DD3FC" />
+                        <TextBlock Text="DUAL-DECK AI STEM STUDIO" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="Phòng Thí Nghiệm Mashup AI" FontSize="28" FontWeight="Bold" Foreground="White" />
+                <TextBlock Text="Trộn nhạc nền (Beat) của bài A với giọng hát (Vocal) của bài B qua NAudio MixingSampleProvider." FontSize="13" Foreground="{StaticResource CadenzaMutedTextBrush}" />
+            </StackPanel>
+
+            <Grid ColumnSpacing="20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Deck A: Beat -->
+                <Border Grid.Column="0" Style="{StaticResource CadenzaCardStyle}" BorderBrush="#6638BDF8" Padding="22">
+                    <StackPanel Spacing="14">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border Width="38" Height="38" CornerRadius="10" Background="#2638BDF8">
+                                <controls:CadenzaIcon Icon="Disc" Size="18" Foreground="{StaticResource CadenzaCyanBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="DECK A" FontSize="10" FontWeight="Bold" Foreground="{StaticResource CadenzaCyanBrush}" />
+                                <TextBlock Text="Nhạc nền (Beat)" FontSize="14" FontWeight="Bold" Foreground="White" />
+                            </StackPanel>
+                        </StackPanel>
+                        <ComboBox x:Name="ComboBeat" Header="Chọn bài hát lấy Beat" HorizontalAlignment="Stretch" CornerRadius="10" />
+                        <StackPanel Spacing="6">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <controls:CadenzaIcon Icon="Volume2" Size="13" Foreground="{StaticResource CadenzaCyanBrush}" />
+                                    <TextBlock Text="Âm lượng Beat" FontSize="12" Foreground="{StaticResource CadenzaMutedTextBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="BeatVolLabel" Text="100%" FontSize="12" FontWeight="Bold" Foreground="{StaticResource CadenzaCyanBrush}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Slider x:Name="BeatVolSlider" Minimum="0" Maximum="150" Value="100" ValueChanged="BeatVolSlider_ValueChanged" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Deck B: Vocal -->
+                <Border Grid.Column="1" Style="{StaticResource CadenzaCardStyle}" BorderBrush="#66FB7185" Padding="22">
+                    <StackPanel Spacing="14">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border Width="38" Height="38" CornerRadius="10" Background="#26FB7185">
+                                <controls:CadenzaIcon Icon="Mic" Size="18" Foreground="{StaticResource CadenzaRoseBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="DECK B" FontSize="10" FontWeight="Bold" Foreground="{StaticResource CadenzaRoseBrush}" />
+                                <TextBlock Text="Giọng hát (Vocal)" FontSize="14" FontWeight="Bold" Foreground="White" />
+                            </StackPanel>
+                        </StackPanel>
+                        <ComboBox x:Name="ComboVocal" Header="Chọn bài hát lấy Vocal" HorizontalAlignment="Stretch" CornerRadius="10" />
+                        <StackPanel Spacing="6">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <controls:CadenzaIcon Icon="Volume2" Size="13" Foreground="{StaticResource CadenzaRoseBrush}" />
+                                    <TextBlock Text="Âm lượng Vocal" FontSize="12" Foreground="{StaticResource CadenzaMutedTextBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="VocalVolLabel" Text="100%" FontSize="12" FontWeight="Bold" Foreground="{StaticResource CadenzaRoseBrush}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Slider x:Name="VocalVolSlider" Minimum="0" Maximum="150" Value="100" ValueChanged="VocalVolSlider_ValueChanged" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Style="{StaticResource CadenzaCardStyle}" Padding="20">
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="48" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="48" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="MashupCurTime" Grid.Column="0" Text="0:00" FontSize="12" Foreground="{StaticResource CadenzaMutedTextBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        <Slider x:Name="MashupSeekSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="0" ValueChanged="MashupSeekSlider_ValueChanged" />
+                        <TextBlock x:Name="MashupTotTime" Grid.Column="2" Text="0:00" FontSize="12" Foreground="{StaticResource CadenzaMutedTextBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                        <Button x:Name="BtnMixPlay" Style="{StaticResource CadenzaPrimaryButtonStyle}" Click="BtnMixPlay_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <controls:CadenzaIcon Icon="PlayFilled" Size="13" Foreground="#09090B" />
+                                <TextBlock Text="Trộn &amp; Phát Mashup" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource CadenzaGhostButtonStyle}" Click="BtnToggle_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:CadenzaIcon Icon="PauseFilled" Size="12" Foreground="#E4E4E7" />
+                                <TextBlock Text="Tạm dừng / Tiếp tục" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource CadenzaGhostButtonStyle}" Foreground="#FDA4AF" Click="BtnStop_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:CadenzaIcon Icon="SquareFilled" Size="11" Foreground="#FDA4AF" />
+                                <TextBlock Text="Dừng hẳn" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="StatusText" Text="Sẵn sàng" FontSize="13" Foreground="{StaticResource CadenzaMutedTextBrush}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
