@@ -365,6 +365,7 @@ FodyWeavers.xsd
 # Environment files
 .env
 .env.local
+.env.example
 
 # Local dev SQLite databases
 *.db
