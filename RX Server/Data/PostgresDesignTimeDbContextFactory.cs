@@ -1,3 +1,4 @@
+using DotNetEnv;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -11,8 +12,21 @@ namespace RX_Server.Data
     {
         public AppDbContext CreateDbContext(string[] args)
         {
+            var envPath = Path.Combine(Directory.GetCurrentDirectory(), ".env");
+            if (File.Exists(envPath))
+            {
+                Env.Load(envPath);
+            }
+
+            var rawConn = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")?.Trim();
+            var connectionString = !string.IsNullOrWhiteSpace(rawConn)
+                && !rawConn.Contains("your_", StringComparison.OrdinalIgnoreCase)
+                && !rawConn.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase)
+                ? DatabaseConfig.NormalizePostgresConnectionString(rawConn)
+                : "Host=localhost;Port=5432;Database=cadenza_design_time";
+
             var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
-            optionsBuilder.UseNpgsql("Host=localhost;Port=5432;Database=cadenza;Username=postgres;Password=postgres");
+            optionsBuilder.UseNpgsql(connectionString);
             return new AppDbContext(optionsBuilder.Options);
         }
     }

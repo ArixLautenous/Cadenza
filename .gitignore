@@ -362,16 +362,25 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
-# Environment files
+# Environment & secret files (never commit real keys or credentials)
 .env
-.env.local
-.env.example
+.env.*
+*.env
+!.env.example
+!*.env.example
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+*.pem
+*.key
+*.pfx
 
 # Local dev SQLite databases
 *.db
 *.db-shm
 *.db-wal
 
-# Web build & Vite cache
+# Web build, TypeScript incremental cache & Vite cache
 RX_Client_Web/dist/
 .vite/
+*.tsbuildinfo

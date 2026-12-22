@@ -9,7 +9,6 @@ using Shared.DTOs.Auth;
 using Shared.Enums;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using System.Text.Json;
 
 namespace RX_Server.Controllers
@@ -19,13 +18,13 @@ namespace RX_Server.Controllers
     public class AuthController : ControllerBase
     {
         private readonly AppDbContext _context;
-        private readonly IConfiguration _configuration;
+        private readonly JwtSecretProvider _jwtSecretProvider;
         private readonly IEmailService _emailService;
 
-        public AuthController(AppDbContext context, IConfiguration configuration, IEmailService emailService)
+        public AuthController(AppDbContext context, JwtSecretProvider jwtSecretProvider, IEmailService emailService)
         {
             _context = context;
-            _configuration = configuration;
+            _jwtSecretProvider = jwtSecretProvider;
             _emailService = emailService;
         }
 
@@ -88,12 +87,7 @@ namespace RX_Server.Controllers
                 await _context.Entry(user).Reference(u => u.Subscription).LoadAsync();
             }
 
-            var jwtKey = Environment.GetEnvironmentVariable("JWT_KEY")
-                ?? _configuration["Jwt:Key"]
-                ?? "super-secret-key-1234567890-min-length-32-chars";
-
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
-            var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+            var creds = new SigningCredentials(_jwtSecretProvider.SigningKey, SecurityAlgorithms.HmacSha256);
 
             var claims = new List<Claim>
             {

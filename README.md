@@ -94,6 +94,12 @@ Khi bạn đã tạo Project trên [Supabase](https://supabase.com/), chọn **1
    ```env
    DB_PROVIDER=Postgres
    DB_CONNECTION_STRING=postgresql://postgres.[PROJECT-REF]:[PASSWORD]@aws-0-[REGION].pooler.supabase.com:6543/postgres
+   JWT_KEY=<chuoi-ngau-nhien-toi-thieu-32-ky-tu>
+   # Tuỳ chọn cho tính năng gửi mail quên mật khẩu:
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=
+   SMTP_PASS=
    ```
 3. Khởi động lại `RX Server`. Ứng dụng sẽ tự động:
    - Chuẩn hóa chuỗi kết nối (tự bật `SSL Mode=Require`, và tự cấu hình `Max Auto Prepare=0;No Reset On Close=true` nếu dùng cổng `6543`).

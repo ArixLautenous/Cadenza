@@ -6,7 +6,6 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using RX_Server.Data;
 using RX_Server.Services;
-using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -79,10 +78,9 @@ builder.Services.AddScoped<IStreamingService, StreamingService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAudioProcessingService, AudioProcessingService>();
 
-// JWT Authentication
-var jwtKey = Environment.GetEnvironmentVariable("JWT_KEY")
-    ?? builder.Configuration["Jwt:Key"]
-    ?? "super-secret-key-1234567890-min-length-32-chars";
+// JWT Authentication (loaded from JWT_KEY env / .env, never hardcoded)
+var jwtProvider = JwtSecretProvider.Create(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(jwtProvider);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -93,7 +91,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = false,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+            IssuerSigningKey = jwtProvider.SigningKey
         };
 
         options.Events = new JwtBearerEvents
@@ -118,6 +116,10 @@ using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
+    if (jwtProvider.IsEphemeralDevelopmentKey)
+    {
+        logger.LogWarning("JWT_KEY is not configured in .env; using an ephemeral Development signing key. Tokens will reset on server restart.");
+    }
     try
     {
         logger.LogInformation("Database provider selected: {Provider} ({Reason})", dbConfig.Provider, dbConfig.Reason);

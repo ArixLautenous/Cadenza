@@ -19,14 +19,30 @@ namespace RX_Server.Services
 
         public async Task SendEmailAsync(string to, string subject, string body)
         {
-            var host = _config["EmailSettings:SmtpHost"];
-            var port = int.Parse(_config["EmailSettings:SmtpPort"] ?? "587");
-            var email = _config["EmailSettings:SmtpUser"];
-            var pass = _config["EmailSettings:SmtpPass"];
+            var host = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("SMTP_HOST"),
+                _config["EmailSettings:SmtpHost"],
+                "smtp.gmail.com");
 
-            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(pass) || email.Contains("your_email"))
+            var portRaw = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("SMTP_PORT"),
+                _config["EmailSettings:SmtpPort"],
+                "587");
+            var port = int.TryParse(portRaw, out var parsedPort) ? parsedPort : 587;
+
+            var email = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("SMTP_USER"),
+                _config["EmailSettings:SmtpUser"]);
+            var pass = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("SMTP_PASS"),
+                _config["EmailSettings:SmtpPass"]);
+
+            if (string.IsNullOrWhiteSpace(email)
+                || string.IsNullOrWhiteSpace(pass)
+                || email.Contains("your_", StringComparison.OrdinalIgnoreCase)
+                || pass.Contains("your_", StringComparison.OrdinalIgnoreCase))
             {
-                throw new Exception("Vui lòng cấu hình Email trong appsettings.json chưa chính xác.");
+                throw new InvalidOperationException("Chưa cấu hình thông tin SMTP (SMTP_USER / SMTP_PASS) trong file .env.");
             }
 
             using (var client = new SmtpClient(host, port))
@@ -45,6 +61,16 @@ namespace RX_Server.Services
 
                 await client.SendMailAsync(mailMessage);
             }
+        }
+
+        private static string FirstNonEmpty(params string?[] candidates)
+        {
+            foreach (var c in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(c))
+                    return c.Trim();
+            }
+            return string.Empty;
         }
     }
 }
