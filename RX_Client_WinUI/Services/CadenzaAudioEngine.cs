@@ -158,8 +158,8 @@ namespace RX_Client_WinUI.Services
             {
                 try
                 {
-                    _beatReader = new MediaFoundationReader(song.InstrumentalUrl);
-                    _vocalReader = new MediaFoundationReader(song.VocalUrl);
+                    _beatReader = OpenMediaReaderWithFallback(song.InstrumentalUrl);
+                    _vocalReader = OpenMediaReaderWithFallback(song.VocalUrl);
 
                     if (savedPos > TimeSpan.Zero && savedPos < _beatReader.TotalTime)
                         _beatReader.CurrentTime = savedPos;
@@ -187,6 +187,23 @@ namespace RX_Client_WinUI.Services
 
             _timer?.Start();
             StateChanged?.Invoke();
+        }
+
+        private static MediaFoundationReader OpenMediaReaderWithFallback(string url)
+        {
+            try
+            {
+                return new MediaFoundationReader(url);
+            }
+            catch
+            {
+                var fallback = SessionState.ToLocalFallbackAssetUrl(url);
+                if (!string.IsNullOrWhiteSpace(fallback) && !string.Equals(fallback, url, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new MediaFoundationReader(fallback);
+                }
+                throw;
+            }
         }
 
         private static ISampleProvider Ensure44kStereo(WaveStream stream)

@@ -56,44 +56,103 @@ namespace RX_Client_WinUI.Services
             };
             if (!string.IsNullOrWhiteSpace(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                img.Source = new BitmapImage(uri);
+                var bmp = new BitmapImage(uri);
+                bmp.ImageFailed += (_, _) =>
+                {
+                    var fb = SessionState.ToLocalFallbackAssetUrl(url);
+                    if (!string.IsNullOrWhiteSpace(fb) && !string.Equals(fb, url, StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(fb, UriKind.Absolute, out var fbUri))
+                    {
+                        img.Source = new BitmapImage(fbUri);
+                    }
+                };
+                img.Source = bmp;
             }
             return img;
         }
 
+        public static UIElement CreatePlayerCoverElement(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return new CadenzaIcon { Icon = "Disc", Size = 24, Foreground = Brush("#66F59E0B") };
+
+            var host = new Grid();
+            var img = new Image { Stretch = Stretch.UniformToFill };
+            var bmp = new BitmapImage(uri);
+            bmp.ImageFailed += (_, _) =>
+            {
+                var fb = SessionState.ToLocalFallbackAssetUrl(url);
+                if (!string.IsNullOrWhiteSpace(fb) && !string.Equals(fb, url, StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(fb, UriKind.Absolute, out var fbUri))
+                {
+                    var fbBmp = new BitmapImage(fbUri);
+                    fbBmp.ImageFailed += (_, _) =>
+                    {
+                        host.Children.Clear();
+                        host.Children.Add(new CadenzaIcon { Icon = "Disc", Size = 24, Foreground = Brush("#66F59E0B") });
+                    };
+                    img.Source = fbBmp;
+                }
+                else
+                {
+                    host.Children.Clear();
+                    host.Children.Add(new CadenzaIcon { Icon = "Disc", Size = 24, Foreground = Brush("#66F59E0B") });
+                }
+            };
+            img.Source = bmp;
+            host.Children.Add(img);
+            return host;
+        }
+
         public static Border CreateRoundedImage(string? url, double size, double radius = 10, string fallbackIcon = "Disc")
         {
-            UIElement child;
-            if (!string.IsNullOrWhiteSpace(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            {
-                child = new Image
-                {
-                    Width = size,
-                    Height = size,
-                    Stretch = Stretch.UniformToFill,
-                    Source = new BitmapImage(uri)
-                };
-            }
-            else
-            {
-                child = new CadenzaIcon
-                {
-                    Icon = fallbackIcon,
-                    Size = Math.Max(16, Math.Min(48, size * 0.42)),
-                    Foreground = Brush("#66F59E0B")
-                };
-            }
-
-            return new Border
+            var border = new Border
             {
                 Width = size,
                 Height = size,
                 CornerRadius = new CornerRadius(radius),
                 Background = Brush("#16161F"),
                 BorderBrush = Brush("#1EFFFFFF"),
-                BorderThickness = new Thickness(1),
-                Child = child
+                BorderThickness = new Thickness(1)
             };
+
+            CadenzaIcon MakeFallbackIcon() => new CadenzaIcon
+            {
+                Icon = fallbackIcon,
+                Size = Math.Max(16, Math.Min(48, size * 0.42)),
+                Foreground = Brush("#66F59E0B")
+            };
+
+            if (!string.IsNullOrWhiteSpace(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            {
+                var img = new Image
+                {
+                    Width = size,
+                    Height = size,
+                    Stretch = Stretch.UniformToFill
+                };
+                var bmp = new BitmapImage(uri);
+                bmp.ImageFailed += (_, _) =>
+                {
+                    var fb = SessionState.ToLocalFallbackAssetUrl(url);
+                    if (!string.IsNullOrWhiteSpace(fb) && !string.Equals(fb, url, StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(fb, UriKind.Absolute, out var fbUri))
+                    {
+                        var fbBmp = new BitmapImage(fbUri);
+                        fbBmp.ImageFailed += (_, _) => border.Child = MakeFallbackIcon();
+                        img.Source = fbBmp;
+                    }
+                    else
+                    {
+                        border.Child = MakeFallbackIcon();
+                    }
+                };
+                img.Source = bmp;
+                border.Child = img;
+            }
+            else
+            {
+                border.Child = MakeFallbackIcon();
+            }
+
+            return border;
         }
 
         public static Border CreateBadge(string text, string bgHex, string fgHex, string borderHex, string? iconName = null)

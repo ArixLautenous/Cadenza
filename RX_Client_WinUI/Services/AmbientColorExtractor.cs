@@ -25,7 +25,7 @@ namespace RX_Client_WinUI.Services
 
             try
             {
-                var bytes = await Http.GetByteArrayAsync(imageUrl);
+                var bytes = await FetchImageBytesWithFallbackAsync(imageUrl);
                 using var stream = new InMemoryRandomAccessStream();
                 using (var writer = new DataWriter(stream))
                 {
@@ -83,6 +83,23 @@ namespace RX_Client_WinUI.Services
             catch
             {
                 return DefaultColors;
+            }
+        }
+
+        private static async Task<byte[]> FetchImageBytesWithFallbackAsync(string imageUrl)
+        {
+            try
+            {
+                return await Http.GetByteArrayAsync(imageUrl);
+            }
+            catch
+            {
+                var fallback = SessionState.ToLocalFallbackAssetUrl(imageUrl);
+                if (!string.IsNullOrWhiteSpace(fallback) && !string.Equals(fallback, imageUrl, StringComparison.OrdinalIgnoreCase))
+                {
+                    return await Http.GetByteArrayAsync(fallback);
+                }
+                throw;
             }
         }
     }

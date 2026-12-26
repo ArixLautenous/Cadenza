@@ -17,17 +17,20 @@ namespace RX_Server.Controllers
         private readonly AppDbContext _context;
         private readonly IStreamingService _streamingService;
         private readonly IAudioProcessingService _audioProcessingService;
+        private readonly ISupabaseStorageService _storage;
         private readonly IWebHostEnvironment _env;
 
         public ArtistController(
             AppDbContext context,
             IStreamingService streamingService,
             IAudioProcessingService audioProcessingService,
+            ISupabaseStorageService storage,
             IWebHostEnvironment env)
         {
             _context = context;
             _streamingService = streamingService;
             _audioProcessingService = audioProcessingService;
+            _storage = storage;
             _env = env;
         }
 
@@ -88,7 +91,14 @@ namespace RX_Server.Controllers
                         await request.ImageFile.CopyToAsync(stream);
                     }
 
-                    song.CoverImageUrl = fileName;
+                    string? remoteCoverUrl = null;
+                    if (_storage.IsConfigured)
+                    {
+                        var mime = string.IsNullOrWhiteSpace(request.ImageFile.ContentType) ? "image/jpeg" : request.ImageFile.ContentType;
+                        remoteCoverUrl = await _storage.UploadPublicFileAsync(_storage.CoversBucket, $"covers/{fileName}", imagePath, mime);
+                    }
+
+                    song.CoverImageUrl = remoteCoverUrl ?? fileName;
                 }
                 catch { }
             }
@@ -149,7 +159,14 @@ namespace RX_Server.Controllers
                     await request.CoverImage.CopyToAsync(stream);
                 }
 
-                album.CoverImageUrl = fileName;
+                string? remoteCoverUrl = null;
+                if (_storage.IsConfigured)
+                {
+                    var mime = string.IsNullOrWhiteSpace(request.CoverImage.ContentType) ? "image/jpeg" : request.CoverImage.ContentType;
+                    remoteCoverUrl = await _storage.UploadPublicFileAsync(_storage.CoversBucket, $"covers/{fileName}", fullPath, mime);
+                }
+
+                album.CoverImageUrl = remoteCoverUrl ?? fileName;
                 await _context.SaveChangesAsync();
             }
 
@@ -200,6 +217,22 @@ namespace RX_Server.Controllers
             await _context.SaveChangesAsync();
 
             return Ok(new ApiMessageResponse { Message = "Xóa bài hát thành công!" });
+        }
+
+        [HttpPost("sync-storage")]
+        public async Task<IActionResult> SyncStorage()
+        {
+            var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+            var user = await _context.Users.FindAsync(userId);
+            if (user == null || user.Role == UserRole.Listener)
+                return StatusCode(403, new ApiMessageResponse { Message = "Chỉ nghệ sĩ/producer mới có quyền đồng bộ Storage." });
+
+            if (!_storage.IsConfigured)
+                return BadRequest(new ApiMessageResponse { Message = "Chưa cấu hình SUPABASE_URL và SUPABASE_SECRET_KEY trong RX Server/.env." });
+
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            var synced = await _storage.SyncLocalAssetsAsync(_context, webRoot);
+            return Ok(new { Message = $"Đã đồng bộ {synced} tệp ảnh lên Supabase Storage!", SyncedCount = synced });
         }
     }
 

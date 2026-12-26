@@ -1,4 +1,4 @@
-﻿using NAudio.Wave;
+using NAudio.Wave;
 using NAudio.Lame;
 using Microsoft.Extensions.FileProviders.Embedded; 
 
@@ -7,9 +7,12 @@ namespace RX_Server.Services
     public class StreamingService : IStreamingService
     {
         public readonly IWebHostEnvironment _env;
-        public StreamingService(IWebHostEnvironment env)
+        private readonly ISupabaseStorageService _storage;
+
+        public StreamingService(IWebHostEnvironment env, ISupabaseStorageService storage)
         {
             _env = env;
+            _storage = storage;
         }
 
         public Task<string> GetAudioFilePathAsync(int songId, int userSubscriptionId)
@@ -60,7 +63,43 @@ namespace RX_Server.Services
             return Task.FromResult(fullPath);
         }
 
-        public Task DeleteSongFilesAsync(int songId)
+        public async Task<string?> GetRemoteAudioSignedUrlAsync(int songId, int userSubscriptionId)
+        {
+            if (!_storage.IsConfigured) return null;
+
+            var candidates = userSubscriptionId switch
+            {
+                3 => new[]
+                {
+                    $"lossless/{songId}.m4a",
+                    $"lossless/{songId}.flac",
+                    $"lossless/{songId}.wav",
+                    $"lossless/{songId}.mp3",
+                    $"256kbps/{songId}.m4a",
+                    $"128kbps/{songId}.mp3"
+                },
+                2 => new[]
+                {
+                    $"256kbps/{songId}.m4a",
+                    $"128kbps/{songId}.mp3"
+                },
+                _ => new[]
+                {
+                    $"128kbps/{songId}.mp3"
+                }
+            };
+
+            foreach (var key in candidates)
+            {
+                var signedUrl = await _storage.CreateSignedUrlAsync(_storage.AudioBucket, key, 600);
+                if (!string.IsNullOrEmpty(signedUrl))
+                    return signedUrl;
+            }
+
+            return null;
+        }
+
+        public async Task DeleteSongFilesAsync(int songId)
         {
             try
             {
@@ -81,12 +120,36 @@ namespace RX_Server.Services
                 {
                     if (File.Exists(file)) File.Delete(file);
                 }
+
+                if (_storage.IsConfigured)
+                {
+                    await _storage.DeleteObjectsAsync(_storage.AudioBucket, new[]
+                    {
+                        $"lossless/{songId}.flac",
+                        $"lossless/{songId}.wav",
+                        $"lossless/{songId}.mp3",
+                        $"lossless/{songId}.m4a",
+                        $"256kbps/{songId}.m4a",
+                        $"128kbps/{songId}.mp3"
+                    });
+                    await _storage.DeleteObjectsAsync(_storage.CoversBucket, new[]
+                    {
+                        $"covers/{songId}.jpg",
+                        $"covers/{songId}.jpeg",
+                        $"covers/{songId}.png",
+                        $"covers/{songId}.webp"
+                    });
+                    await _storage.DeleteObjectsAsync(_storage.StemsBucket, new[]
+                    {
+                        $"bs_roformer/{songId}/vocals.wav",
+                        $"bs_roformer/{songId}/no_vocals.wav"
+                    });
+                }
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error deleting files for song {songId}: {ex.Message}");
             }
-            return Task.CompletedTask;
         }
 
         public async Task<double> ProcessUploadedFileAsync(IFormFile file, int songId)
@@ -125,9 +188,32 @@ namespace RX_Server.Services
 
                 //Chuyen doi file sang cac chat luong khac
                 //Thanh 256kbps AAC
-                await Task.Run(() => ConvertToAac(originalFilePath, Path.Combine(path256kbps, $"{songId}.m4a")));
+                var aacPath = Path.Combine(path256kbps, $"{songId}.m4a");
+                await Task.Run(() => ConvertToAac(originalFilePath, aacPath));
                 //Thanh 128kbps MP3
-                await Task.Run(() => ConvertToMp3(originalFilePath, Path.Combine(path128kbps, $"{songId}.mp3"), 128));
+                var mp3Path = Path.Combine(path128kbps, $"{songId}.mp3");
+                await Task.Run(() => ConvertToMp3(originalFilePath, mp3Path, 128));
+
+                // Upload private tier audio files to Supabase Storage when configured
+                if (_storage.IsConfigured)
+                {
+                    var originalMime = extension switch
+                    {
+                        ".flac" => "audio/flac",
+                        ".wav" => "audio/wav",
+                        ".m4a" => "audio/mp4",
+                        ".aac" => "audio/aac",
+                        ".ogg" => "audio/ogg",
+                        ".opus" => "audio/opus",
+                        _ => "audio/mpeg"
+                    };
+                    await _storage.UploadPrivateFileAsync(_storage.AudioBucket, $"lossless/{songId}{extension}", originalFilePath, originalMime);
+                    if (File.Exists(aacPath))
+                        await _storage.UploadPrivateFileAsync(_storage.AudioBucket, $"256kbps/{songId}.m4a", aacPath, "audio/mp4");
+                    if (File.Exists(mp3Path))
+                        await _storage.UploadPrivateFileAsync(_storage.AudioBucket, $"128kbps/{songId}.mp3", mp3Path, "audio/mpeg");
+                }
+
                 return durationInSeconds;
             }
             catch (Exception ex)

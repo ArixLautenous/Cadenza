@@ -22,6 +22,7 @@ var dbConfig = DatabaseConfig.Resolve(
     builder.Environment.ContentRootPath,
     builder.Environment.IsDevelopment());
 
+builder.Services.AddSingleton(dbConfig);
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     if (dbConfig.Provider == DatabaseProviderKind.Postgres)
@@ -73,6 +74,7 @@ builder.Services.AddCors(options =>
 });
 
 // Application Services
+builder.Services.AddHttpClient<ISupabaseStorageService, SupabaseStorageService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IStreamingService, StreamingService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
@@ -111,6 +113,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 var app = builder.Build();
 
+var resolvedWebRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+MediaUrlHelper.Configure(resolvedWebRoot, () =>
+    !dbConfig.IsFallback && app.Services.GetRequiredService<ISupabaseStorageService>().IsOnline);
+
 // Initialize DB & Seed Data
 using (var scope = app.Services.CreateScope())
 {
@@ -119,6 +125,10 @@ using (var scope = app.Services.CreateScope())
     if (jwtProvider.IsEphemeralDevelopmentKey)
     {
         logger.LogWarning("JWT_KEY is not configured in .env; using an ephemeral Development signing key. Tokens will reset on server restart.");
+    }
+    if (dbConfig.IsFallback)
+    {
+        logger.LogWarning("Đang chạy ở chế độ DỰ PHÒNG LOCAL ({Reason}) — sử dụng SQLite (cadenza_dev.db) và tài nguyên wwwroot.", dbConfig.Reason);
     }
     try
     {
