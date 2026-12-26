@@ -12,10 +12,17 @@ namespace RX_Server.Controllers
     public class CatalogController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly ISupabaseStorageService _storage;
+        private readonly ResolvedDatabaseConfig _dbConfig;
 
-        public CatalogController(AppDbContext context)
+        public CatalogController(
+            AppDbContext context,
+            ISupabaseStorageService storage,
+            ResolvedDatabaseConfig dbConfig)
         {
             _context = context;
+            _storage = storage;
+            _dbConfig = dbConfig;
         }
 
         // GET: api/health
@@ -24,15 +31,21 @@ namespace RX_Server.Controllers
         {
             var songCount = await _context.Songs.CountAsync();
             var dbName = _context.Database.IsSqlite()
-                ? "SQLite (Local Dev)"
-                : "PostgreSQL (Supabase)";
+                ? "SQLite (Dự phòng Offline)"
+                : "PostgreSQL (Supabase Cloud)";
 
             return Ok(new
             {
                 status = "ok",
                 service = "Cadenza RX Server",
                 database = dbName,
+                isFallback = _dbConfig.IsFallback,
+                fallbackReason = _dbConfig.Reason,
                 songs = songCount,
+                supabaseUrlConfigured = _storage.HasSupabaseUrl,
+                supabaseStorageConfigured = _storage.IsConfigured,
+                supabaseStorageOnline = _storage.IsOnline,
+                realtimeTables = new[] { "Songs", "Albums", "Playlists", "PlaylistSongs" },
                 timestamp = DateTime.UtcNow
             });
         }

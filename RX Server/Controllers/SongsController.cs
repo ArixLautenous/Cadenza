@@ -145,6 +145,12 @@ namespace RX_Server.Controllers
             string filePath = await _streamingService.GetAudioFilePathAsync(id, user.SubscriptionId);
             if (!System.IO.File.Exists(filePath))
             {
+                var signedUrl = await _streamingService.GetRemoteAudioSignedUrlAsync(id, user.SubscriptionId);
+                if (!string.IsNullOrEmpty(signedUrl))
+                {
+                    return Redirect(signedUrl);
+                }
+
                 return NotFound("File nhạc chưa sẵn sàng trên hệ thống.");
             }
 

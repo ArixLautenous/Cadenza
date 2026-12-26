@@ -137,6 +137,17 @@ namespace RX_Server.Services
                     // Cập nhật Database
                     using (var scope = _scopeFactory.CreateScope())
                     {
+                        var storage = scope.ServiceProvider.GetRequiredService<ISupabaseStorageService>();
+                        if (storage.IsConfigured)
+                        {
+                            var remoteVocal = await storage.UploadPublicFileAsync(
+                                storage.StemsBucket, $"bs_roformer/{songId}/vocals.wav", vocalPath, "audio/wav");
+                            var remoteInst = await storage.UploadPublicFileAsync(
+                                storage.StemsBucket, $"bs_roformer/{songId}/no_vocals.wav", instPath, "audio/wav");
+                            if (!string.IsNullOrEmpty(remoteVocal)) relativeVocal = remoteVocal;
+                            if (!string.IsNullOrEmpty(remoteInst)) relativeInst = remoteInst;
+                        }
+
                         var context = scope.ServiceProvider.GetRequiredService<RX_Server.Data.AppDbContext>();
                         var song = await context.Songs.FindAsync(songId);
                         if (song != null)

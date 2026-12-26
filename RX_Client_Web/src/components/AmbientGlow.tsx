@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { toLocalFallbackAssetUrl } from '../api/client';
 
 export const AmbientGlow: React.FC<{ imageUrl?: string | null }> = ({ imageUrl }) => {
   const [colors, setColors] = useState<[string, string]>(['rgba(245, 158, 11, 0.22)', 'rgba(56, 189, 248, 0.14)']);
@@ -34,6 +35,15 @@ export const AmbientGlow: React.FC<{ imageUrl?: string | null }> = ({ imageUrl }
         }
       } catch {
         // ignore CORS canvas taint fallback
+      }
+    };
+    let triedFallback = false;
+    img.onerror = () => {
+      if (triedFallback) return;
+      const fallback = toLocalFallbackAssetUrl(imageUrl);
+      if (fallback && fallback !== imageUrl) {
+        triedFallback = true;
+        img.src = fallback;
       }
     };
     img.src = imageUrl;

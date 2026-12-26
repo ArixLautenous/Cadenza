@@ -39,6 +39,36 @@ namespace RX_Client_WinUI.Services
             return $"{BaseUrl.TrimEnd('/')}/api/songs/{songId}/stream?access_token={encoded}";
         }
 
+        public static string? ToLocalFallbackAssetUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return null;
+            const string marker = "/storage/v1/object/public/";
+            var idx = url.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+
+            var tail = url[(idx + marker.Length)..];
+            var qIdx = tail.IndexOf('?');
+            if (qIdx >= 0) tail = tail[..qIdx];
+
+            var slashIdx = tail.IndexOf('/');
+            if (slashIdx <= 0 || slashIdx >= tail.Length - 1) return null;
+
+            var bucket = tail[..slashIdx];
+            var objectPath = tail[(slashIdx + 1)..].TrimStart('/');
+            var root = BaseUrl.TrimEnd('/');
+
+            if (objectPath.StartsWith("covers/", StringComparison.OrdinalIgnoreCase))
+                return $"{root}/Images/covers/{objectPath["covers/".Length..]}";
+
+            if (objectPath.StartsWith("avatars/", StringComparison.OrdinalIgnoreCase))
+                return $"{root}/Images/avatars/{objectPath["avatars/".Length..]}";
+
+            if (bucket.Contains("stems", StringComparison.OrdinalIgnoreCase))
+                return $"{root}/Audio/separated/{objectPath}";
+
+            return null;
+        }
+
         public static void Clear()
         {
             Token = null;

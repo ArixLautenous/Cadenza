@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, buildStreamUrl, getStoredToken, setStoredToken } from '../api/client';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { api, buildStreamUrl, getStoredToken, setStoredToken, toLocalFallbackAssetUrl } from '../api/client';
 import { audioEngine, RepeatMode } from '../audio/WebAudioEngine';
+import { supabase } from '../lib/supabase';
 import {
   AlbumDto,
   AppPage,
@@ -10,6 +11,16 @@ import {
   SubscriptionPlanDto,
   UserProfileDto,
 } from '../types';
+
+export interface LiveListener {
+  key: string;
+  username: string;
+  songTitle: string | null;
+  artistName: string | null;
+  isPlaying: boolean;
+}
+
+export type RealtimeStatus = 'disabled' | 'connecting' | 'connected' | 'error';
 
 interface ToastMessage {
   id: number;
@@ -38,6 +49,10 @@ interface AppContextValue {
   // Appearance
   ambientGlowEnabled: boolean;
   toggleAmbientGlow: () => void;
+
+  // Supabase Realtime
+  realtimeStatus: RealtimeStatus;
+  liveListeners: LiveListener[];
 
   // Catalog Data
   songs: SongDto[];
@@ -145,6 +160,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [tick, setTick] = useState(0);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() =>
+    supabase ? 'connecting' : 'disabled'
+  );
+  const [liveListeners, setLiveListeners] = useState<LiveListener[]>([]);
+  const presenceChannelRef = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null);
+  const presenceSubscribedRef = useRef(false);
+  const presenceKeyRef = useRef(`cadenza-${Math.random().toString(36).slice(2, 10)}`);
 
   const notify = useCallback((text: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -376,6 +398,196 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Derived tick-reactive values
   void tick;
 
+  // Global image fallback: if Supabase Storage CDN fails, fall back automatically to local RX Server assets
+  useEffect(() => {
+    const handleImgError = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLImageElement)) return;
+      if (target.dataset.localFallbackTried === '1') return;
+      const fallback = toLocalFallbackAssetUrl(target.currentSrc || target.src);
+      if (fallback && fallback !== target.src) {
+        target.dataset.localFallbackTried = '1';
+        target.src = fallback;
+      }
+    };
+    window.addEventListener('error', handleImgError, true);
+    return () => window.removeEventListener('error', handleImgError, true);
+  }, []);
+
+  // Offline/online browser detection for graceful Realtime fallback
+  useEffect(() => {
+    const onOffline = () => {
+      presenceSubscribedRef.current = false;
+      setRealtimeStatus('error');
+    };
+    const onOnline = () => {
+      void refreshCatalog();
+      void refreshPlaylists();
+      if (presenceSubscribedRef.current) setRealtimeStatus('connected');
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [refreshCatalog, refreshPlaylists]);
+
+  // Fallback polling when Supabase Realtime WebSocket is unavailable/offline
+  useEffect(() => {
+    if (realtimeStatus !== 'error' && realtimeStatus !== 'disabled') return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshCatalog();
+        void refreshPlaylists();
+      }
+    }, 20000);
+    return () => window.clearInterval(interval);
+  }, [realtimeStatus, refreshCatalog, refreshPlaylists]);
+
+  // Supabase Realtime: postgres_changes + Presence
+  useEffect(() => {
+    const client = supabase;
+    if (!client) {
+      setRealtimeStatus('disabled');
+      setLiveListeners([]);
+      return;
+    }
+
+    let catalogTimer: number | null = null;
+    let playlistTimer: number | null = null;
+    const scheduleCatalogRefresh = () => {
+      if (catalogTimer) window.clearTimeout(catalogTimer);
+      catalogTimer = window.setTimeout(() => {
+        void refreshCatalog();
+      }, 350);
+    };
+    const schedulePlaylistRefresh = () => {
+      if (playlistTimer) window.clearTimeout(playlistTimer);
+      playlistTimer = window.setTimeout(() => {
+        void refreshPlaylists();
+        window.dispatchEvent(new CustomEvent('cadenza:realtime-playlists'));
+      }, 350);
+    };
+
+    const dbChannel = client
+      .channel('cadenza-db-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'Songs' },
+        (payload) => {
+          if (payload.eventType === 'UPDATE' && payload.new && typeof payload.new === 'object') {
+            const row = payload.new as Record<string, unknown>;
+            const songId = Number(row.Id);
+            const listenCount = Number(row.ListenCount);
+            if (!Number.isNaN(songId) && !Number.isNaN(listenCount)) {
+              setSongs((prev) =>
+                prev.map((s) => (s.id === songId ? { ...s, listenCount } : s))
+              );
+              setQueue((prev) =>
+                prev.map((s) => (s.id === songId ? { ...s, listenCount } : s))
+              );
+            }
+            const oldRow = (payload.old ?? {}) as Record<string, unknown>;
+            if (
+              row.Title !== oldRow.Title ||
+              row.CoverImageUrl !== oldRow.CoverImageUrl ||
+              row.VocalUrl !== oldRow.VocalUrl ||
+              row.InstrumentUrl !== oldRow.InstrumentUrl
+            ) {
+              scheduleCatalogRefresh();
+            }
+            return;
+          }
+          scheduleCatalogRefresh();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'Albums' },
+        () => scheduleCatalogRefresh()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'Playlists' },
+        () => schedulePlaylistRefresh()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'PlaylistSongs' },
+        () => schedulePlaylistRefresh()
+      )
+      .subscribe();
+
+    setRealtimeStatus('connecting');
+    const presenceChannel = client.channel('cadenza-live-room', {
+      config: { presence: { key: presenceKeyRef.current } },
+    });
+    presenceChannelRef.current = presenceChannel;
+
+    const syncPresenceList = () => {
+      const state = presenceChannel.presenceState<{
+        username?: string;
+        songTitle?: string | null;
+        artistName?: string | null;
+        isPlaying?: boolean;
+      }>();
+      const entries: LiveListener[] = [];
+      for (const [key, metas] of Object.entries(state)) {
+        const latest = metas?.[metas.length - 1];
+        if (!latest) continue;
+        entries.push({
+          key,
+          username: latest.username || 'Thính giả',
+          songTitle: latest.songTitle ?? null,
+          artistName: latest.artistName ?? null,
+          isPlaying: Boolean(latest.isPlaying),
+        });
+      }
+      setLiveListeners(entries);
+    };
+
+    presenceChannel
+      .on('presence', { event: 'sync' }, syncPresenceList)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          presenceSubscribedRef.current = true;
+          setRealtimeStatus('connected');
+          void presenceChannel.track({
+            username: profile?.username || 'Thính giả',
+            songTitle: currentSong?.title || null,
+            artistName: currentSong?.artistName || null,
+            isPlaying: audioEngine.isPlaying,
+          });
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          presenceSubscribedRef.current = false;
+          setRealtimeStatus('error');
+        }
+      });
+
+    return () => {
+      presenceSubscribedRef.current = false;
+      presenceChannelRef.current = null;
+      if (catalogTimer) window.clearTimeout(catalogTimer);
+      if (playlistTimer) window.clearTimeout(playlistTimer);
+      void client.removeChannel(dbChannel);
+      void client.removeChannel(presenceChannel);
+    };
+    // Subscribe once per mount; track updates are pushed in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const channel = presenceChannelRef.current;
+    if (!channel || !presenceSubscribedRef.current) return;
+    void channel.track({
+      username: profile?.username || 'Thính giả',
+      songTitle: currentSong?.title || null,
+      artistName: currentSong?.artistName || null,
+      isPlaying: audioEngine.isPlaying,
+    });
+  }, [profile?.username, currentSong?.id, currentSong?.title, currentSong?.artistName, audioEngine.isPlaying]);
+
   const value: AppContextValue = {
     token,
     profile,
@@ -394,6 +606,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     ambientGlowEnabled,
     toggleAmbientGlow,
+
+    realtimeStatus,
+    liveListeners,
 
     songs,
     genres,

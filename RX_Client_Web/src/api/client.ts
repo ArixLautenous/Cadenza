@@ -15,8 +15,43 @@ export interface HealthResponse {
   status: string;
   service: string;
   database: string;
+  isFallback?: boolean;
+  fallbackReason?: string;
   songs: number;
+  supabaseUrlConfigured?: boolean;
+  supabaseStorageConfigured?: boolean;
+  supabaseStorageOnline?: boolean;
+  realtimeTables?: string[];
   timestamp?: string;
+}
+
+export function toLocalFallbackAssetUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const marker = '/storage/v1/object/public/';
+  const idx = url.toLowerCase().indexOf(marker);
+  if (idx < 0) return null;
+
+  let tail = url.slice(idx + marker.length);
+  const qIdx = tail.indexOf('?');
+  if (qIdx >= 0) tail = tail.slice(0, qIdx);
+
+  const slashIdx = tail.indexOf('/');
+  if (slashIdx <= 0 || slashIdx >= tail.length - 1) return null;
+
+  const bucket = tail.slice(0, slashIdx).toLowerCase();
+  const objectPath = tail.slice(slashIdx + 1).replace(/^\/+/, '');
+  const base = activeBaseUrl || '';
+
+  if (objectPath.toLowerCase().startsWith('covers/')) {
+    return `${base}/Images/covers/${objectPath.slice('covers/'.length)}`;
+  }
+  if (objectPath.toLowerCase().startsWith('avatars/')) {
+    return `${base}/Images/avatars/${objectPath.slice('avatars/'.length)}`;
+  }
+  if (bucket.includes('stems')) {
+    return `${base}/Audio/separated/${objectPath}`;
+  }
+  return null;
 }
 
 const ENV_BASE_URL =
@@ -257,6 +292,11 @@ export const api = {
       method: 'POST',
       body: form,
     }),
+  syncStorage: () =>
+    request<{ message?: string; Message?: string; syncedCount?: number; SyncedCount?: number }>(
+      '/api/artist/sync-storage',
+      { method: 'POST' }
+    ),
   createAlbum: (title: string, coverImage?: File | null) => {
     const fd = new FormData();
     fd.append('Title', title);

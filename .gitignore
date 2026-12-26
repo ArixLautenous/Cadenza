@@ -384,3 +384,8 @@ secrets.json
 RX_Client_Web/dist/
 .vite/
 *.tsbuildinfo
+
+# Node dependencies & Supabase CLI temporary files
+node_modules/
+supabase/.temp/
+supabase/.branches/

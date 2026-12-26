@@ -17,11 +17,13 @@ namespace RX_Server.Controllers
     public class UsersController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly ISupabaseStorageService _storage;
         private readonly IWebHostEnvironment _env;
 
-        public UsersController(AppDbContext context, IWebHostEnvironment env)
+        public UsersController(AppDbContext context, ISupabaseStorageService storage, IWebHostEnvironment env)
         {
             _context = context;
+            _storage = storage;
             _env = env;
         }
 
@@ -113,10 +115,17 @@ namespace RX_Server.Controllers
                 await image.CopyToAsync(stream);
             }
 
-            user.ProfileImageUrl = fileName;
+            string? remoteAvatarUrl = null;
+            if (_storage.IsConfigured)
+            {
+                var mime = string.IsNullOrWhiteSpace(image.ContentType) ? "image/jpeg" : image.ContentType;
+                remoteAvatarUrl = await _storage.UploadPublicFileAsync(_storage.CoversBucket, $"avatars/{fileName}", fullPath, mime);
+            }
+
+            user.ProfileImageUrl = remoteAvatarUrl ?? fileName;
             await _context.SaveChangesAsync();
 
-            var url = MediaUrlHelper.ResolveAssetUrl(Request, fileName, "Images/avatars");
+            var url = MediaUrlHelper.ResolveAssetUrl(Request, user.ProfileImageUrl, "Images/avatars");
             return Ok(new ApiMessageResponse { Message = "Cập nhật avatar thành công!", Url = url });
         }
 

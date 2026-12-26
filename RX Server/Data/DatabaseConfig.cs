@@ -11,7 +11,8 @@ namespace RX_Server.Data
     public sealed record ResolvedDatabaseConfig(
         DatabaseProviderKind Provider,
         string ConnectionString,
-        string Reason
+        string Reason,
+        bool IsFallback = false
     );
 
     public static class DatabaseConfig
@@ -29,6 +30,12 @@ namespace RX_Server.Data
                 ?? configuration.GetConnectionString("DefaultConnection")
                 ?? string.Empty).Trim();
 
+            var dbPassword = (Environment.GetEnvironmentVariable("SUPABASE_DB_PASSWORD")
+                ?? configuration["Supabase:DbPassword"]
+                ?? string.Empty).Trim();
+
+            rawConn = InjectDatabasePassword(rawConn, dbPassword);
+
             var sqlitePath = Path.Combine(contentRootPath, "cadenza_dev.db");
             var sqliteConn = $"Data Source={sqlitePath}";
 
@@ -40,29 +47,76 @@ namespace RX_Server.Data
                 return new ResolvedDatabaseConfig(DatabaseProviderKind.Sqlite, conn, "DB_PROVIDER=Sqlite");
             }
 
+            bool hasPlaceholder = rawConn.Contains("your_host", StringComparison.OrdinalIgnoreCase)
+                || rawConn.Contains("your_db", StringComparison.OrdinalIgnoreCase)
+                || rawConn.Contains("your_password", StringComparison.OrdinalIgnoreCase)
+                || rawConn.Contains("YOUR-DATABASE-PASSWORD", StringComparison.OrdinalIgnoreCase)
+                || rawConn.Contains("<PASSWORD>", StringComparison.OrdinalIgnoreCase);
+
             bool hasUsablePostgres = !string.IsNullOrWhiteSpace(rawConn)
-                && !rawConn.Contains("your_host", StringComparison.OrdinalIgnoreCase)
-                && !rawConn.Contains("your_db", StringComparison.OrdinalIgnoreCase)
-                && !rawConn.Contains("your_password", StringComparison.OrdinalIgnoreCase)
+                && !hasPlaceholder
                 && !rawConn.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase);
+
+            bool strictFailFast = string.Equals(
+                Environment.GetEnvironmentVariable("DB_STRICT_FAILFAST"),
+                "true",
+                StringComparison.OrdinalIgnoreCase);
 
             if (providerRaw.Equals("Postgres", StringComparison.OrdinalIgnoreCase)
                 || providerRaw.Equals("PostgreSQL", StringComparison.OrdinalIgnoreCase)
                 || providerRaw.Equals("Supabase", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.IsNullOrWhiteSpace(rawConn))
+                {
+                    if (!strictFailFast)
+                    {
+                        return new ResolvedDatabaseConfig(
+                            DatabaseProviderKind.Sqlite,
+                            sqliteConn,
+                            "Fallback to local SQLite (missing DB_CONNECTION_STRING)",
+                            IsFallback: true);
+                    }
                     throw new InvalidOperationException("DB_PROVIDER=Postgres requires DB_CONNECTION_STRING.");
+                }
+
+                if (hasPlaceholder)
+                {
+                    if (!strictFailFast)
+                    {
+                        return new ResolvedDatabaseConfig(
+                            DatabaseProviderKind.Sqlite,
+                            sqliteConn,
+                            "Fallback to local SQLite (SUPABASE_DB_PASSWORD not configured yet)",
+                            IsFallback: true);
+                    }
+                    throw new InvalidOperationException("Vui lòng điền mật khẩu database Supabase vào dòng SUPABASE_DB_PASSWORD= trong file RX Server/.env.");
+                }
+
                 var normalized = NormalizePostgresConnectionString(rawConn);
-                return new ResolvedDatabaseConfig(DatabaseProviderKind.Postgres, normalized, $"DB_PROVIDER={providerRaw}");
+                if (!strictFailFast && !CanConnectPostgresQuick(normalized))
+                {
+                    return new ResolvedDatabaseConfig(
+                        DatabaseProviderKind.Sqlite,
+                        sqliteConn,
+                        "Fallback to local SQLite (Supabase PostgreSQL unreachable)",
+                        IsFallback: true);
+                }
+
+                return new ResolvedDatabaseConfig(
+                    DatabaseProviderKind.Postgres,
+                    normalized,
+                    "Connected to Supabase PostgreSQL (Primary)",
+                    IsFallback: false);
             }
 
-            // Auto mode
+            // Auto mode: Cloud-first (Supabase PostgreSQL), automatic local SQLite fallback
             if (!hasUsablePostgres)
             {
                 return new ResolvedDatabaseConfig(
                     DatabaseProviderKind.Sqlite,
                     sqliteConn,
-                    "Auto fallback to SQLite (no Supabase/PostgreSQL connection configured)");
+                    "Auto fallback to local SQLite (no Supabase/PostgreSQL connection configured)",
+                    IsFallback: true);
             }
 
             var pgConn = NormalizePostgresConnectionString(rawConn);
@@ -72,13 +126,29 @@ namespace RX_Server.Data
                 return new ResolvedDatabaseConfig(
                     DatabaseProviderKind.Sqlite,
                     sqliteConn,
-                    "Auto fallback to SQLite (configured PostgreSQL host unreachable)");
+                    "Auto fallback to local SQLite (Supabase PostgreSQL unreachable)",
+                    IsFallback: true);
             }
 
             return new ResolvedDatabaseConfig(
                 DatabaseProviderKind.Postgres,
                 pgConn,
-                "Auto detected reachable PostgreSQL/Supabase connection");
+                "Connected to Supabase PostgreSQL (Primary)",
+                IsFallback: false);
+        }
+
+        public static string InjectDatabasePassword(string rawConn, string? dbPassword)
+        {
+            if (string.IsNullOrWhiteSpace(rawConn) || string.IsNullOrWhiteSpace(dbPassword))
+                return rawConn;
+
+            bool isUri = rawConn.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
+                || rawConn.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase);
+
+            var encoded = isUri ? Uri.EscapeDataString(dbPassword) : dbPassword;
+            return rawConn
+                .Replace("[YOUR-DATABASE-PASSWORD]", encoded, StringComparison.OrdinalIgnoreCase)
+                .Replace("<PASSWORD>", encoded, StringComparison.OrdinalIgnoreCase);
         }
 
         public static string NormalizePostgresConnectionString(string input)
@@ -135,18 +205,18 @@ namespace RX_Server.Data
             {
                 var csb = new NpgsqlConnectionStringBuilder(connectionString)
                 {
-                    Timeout = 2,
-                    CommandTimeout = 2
+                    Timeout = 5,
+                    CommandTimeout = 5
                 };
 
                 if (string.IsNullOrWhiteSpace(csb.Host))
                     return false;
 
-                // Fast TCP probe so unreachable hosts fail over to SQLite in <= 1.5s
+                // Fast TCP probe so unreachable hosts fail over to SQLite in <= 2.5s
                 using (var tcp = new System.Net.Sockets.TcpClient())
                 {
                     var connectTask = tcp.ConnectAsync(csb.Host, csb.Port > 0 ? csb.Port : 5432);
-                    if (!connectTask.Wait(1500) || !tcp.Connected)
+                    if (!connectTask.Wait(2500) || !tcp.Connected)
                         return false;
                 }
 

@@ -1,3 +1,5 @@
+import { toLocalFallbackAssetUrl } from '../api/client';
+
 export const EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
 
 export const EQ_LABELS = ['31Hz', '62Hz', '125Hz', '250Hz', '500Hz', '1K', '2K', '4K', '8K', '16K'] as const;
@@ -196,6 +198,46 @@ class WebAudioEngine {
     this.emit();
   }
 
+  private loadAudioWithLocalFallback(el: HTMLAudioElement, primaryUrl: string): Promise<void> {
+    return new Promise<void>((res) => {
+      let triedFallback = false;
+      const timer = window.setTimeout(() => {
+        cleanup();
+        res();
+      }, 4500);
+
+      const onCanPlay = () => {
+        cleanup();
+        res();
+      };
+
+      const onError = () => {
+        if (!triedFallback) {
+          const fallback = toLocalFallbackAssetUrl(primaryUrl);
+          if (fallback && fallback !== primaryUrl) {
+            triedFallback = true;
+            el.src = fallback;
+            el.load();
+            return;
+          }
+        }
+        cleanup();
+        res();
+      };
+
+      const cleanup = () => {
+        window.clearTimeout(timer);
+        el.removeEventListener('canplay', onCanPlay);
+        el.removeEventListener('error', onError);
+      };
+
+      el.addEventListener('canplay', onCanPlay);
+      el.addEventListener('error', onError);
+      el.src = primaryUrl;
+      el.load();
+    });
+  }
+
   public async switchToStems(beatUrl: string, vocalUrl: string, vocalLevel: number, beatLevel = 1) {
     this.ensureGraph();
     const pos = this.mode === 'standard' ? this.mainEl.currentTime : this.beatEl.currentTime;
@@ -209,32 +251,10 @@ class WebAudioEngine {
     if (this.mode !== 'stems' || this.beatEl.src !== beatUrl || this.vocalEl.src !== vocalUrl) {
       this.mainEl.pause();
       this.mode = 'stems';
-      this.beatEl.src = beatUrl;
-      this.vocalEl.src = vocalUrl;
-      this.beatEl.load();
-      this.vocalEl.load();
 
       await Promise.all([
-        new Promise<void>((res) => {
-          const done = () => {
-            this.beatEl.removeEventListener('canplay', done);
-            this.beatEl.removeEventListener('error', done);
-            res();
-          };
-          this.beatEl.addEventListener('canplay', done, { once: true });
-          this.beatEl.addEventListener('error', done, { once: true });
-          window.setTimeout(done, 4000);
-        }),
-        new Promise<void>((res) => {
-          const done = () => {
-            this.vocalEl.removeEventListener('canplay', done);
-            this.vocalEl.removeEventListener('error', done);
-            res();
-          };
-          this.vocalEl.addEventListener('canplay', done, { once: true });
-          this.vocalEl.addEventListener('error', done, { once: true });
-          window.setTimeout(done, 4000);
-        }),
+        this.loadAudioWithLocalFallback(this.beatEl, beatUrl),
+        this.loadAudioWithLocalFallback(this.vocalEl, vocalUrl),
       ]);
 
       try {

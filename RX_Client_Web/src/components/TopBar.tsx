@@ -1,10 +1,10 @@
 import React from 'react';
-import { BadgeCheck, LogOut, Search } from 'lucide-react';
+import { BadgeCheck, LogOut, Radio, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { qualityBadgeText } from '../utils/format';
 
 export const TopBar: React.FC = () => {
-  const { searchQuery, setSearchQuery, setPage, profile, logout } = useApp();
+  const { searchQuery, setSearchQuery, setPage, profile, logout, realtimeStatus, liveListeners } = useApp();
   const badge = qualityBadgeText(profile?.planId ?? 1);
 
   const handleSearchChange = (value: string) => {
@@ -31,6 +31,30 @@ export const TopBar: React.FC = () => {
 
       {/* Right User Actions */}
       <div className="flex items-center gap-3">
+        {realtimeStatus !== 'disabled' && (
+          <button
+            type="button"
+            onClick={() => setPage('settings')}
+            title="Xem trạng thái Supabase Cloud & Realtime"
+            className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold tracking-wide text-zinc-200 transition hover:border-amber-500/40 md:inline-flex"
+          >
+            <Radio
+              className={`h-3 w-3 ${
+                realtimeStatus === 'connected'
+                  ? 'text-emerald-400'
+                  : 'text-amber-400'
+              }`}
+            />
+            <span>
+              {realtimeStatus === 'connected'
+                ? `Live · ${Math.max(1, liveListeners.length)} online`
+                : realtimeStatus === 'error'
+                ? 'Dự phòng Local'
+                : 'Realtime...'}
+            </span>
+          </button>
+        )}
+
         <span
           className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-wide sm:inline-flex ${badge.colorClass}`}
         >

@@ -267,14 +267,7 @@ namespace RX_Client_WinUI
             if (_lastCoverSongId != song.Id)
             {
                 _lastCoverSongId = song.Id;
-                if (Uri.TryCreate(song.ThumbnailUrl, UriKind.Absolute, out var uri))
-                {
-                    PlayerCoverBorder.Child = new Image { Source = new BitmapImage(uri), Stretch = Stretch.UniformToFill };
-                }
-                else
-                {
-                    PlayerCoverBorder.Child = new CadenzaIcon { Icon = "Disc", Size = 24, Foreground = UiFactory.Brush("#66F59E0B") };
-                }
+                PlayerCoverBorder.Child = UiFactory.CreatePlayerCoverElement(song.ThumbnailUrl);
                 _ = ApplyAmbientGlowAsync();
             }
 

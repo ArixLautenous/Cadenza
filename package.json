@@ -1,0 +1,11 @@
+{
+  "name": "cadenza-workspace",
+  "private": true,
+  "description": "Cadenza workspace tooling for Supabase CLI and migrations",
+  "scripts": {
+    "supabase": "supabase"
+  },
+  "devDependencies": {
+    "supabase": "3.8.0"
+  }
+}
